@@ -1,57 +1,43 @@
-# Architecture Record · Day 26 · Track 3
+﻿# Kiến trúc Day 26 · Track 3
 
-Cập nhật tài liệu này cùng source; thay mọi ô `TODO` và mọi đoạn hướng dẫn bằng thiết kế của bạn. Mục tiêu là mô tả quyết định có thể kiểm chứng, không ghi prompt bí mật hoặc chain-of-thought.
+## 1. Tổng quan
 
-## 1. System overview
+`day26 run` đọc từng case rồi gọi `solve_case`. Coordinator lấy mã đơn từ phạm vi đã khai báo và dùng lời khiếu nại để chọn miền cần điều tra. Specialist lấy dữ liệu qua MCP Evidence Gateway. Coordinator tập hợp kết quả, verifier kiểm điều kiện nhất quán, rồi CLI ghi output và hoàn tất trace. Quyết định dựa trên luật xác định và không cần LLM.
 
-Vẽ hoặc mô tả luồng từ `inputs/<case_id>.json` đến MCP calls, specialist agents, verifier, output và trace. Có thể bắt đầu từ sơ đồ trong [README](README.md#kiến-trúc-hệ-thống) rồi sửa theo thiết kế của bạn.
+## 2. Phạm vi của từng agent
 
-```text
-Input → Coordinator → Specialists → Verifier → Output
-                         │              │
-                         └── MCP ───────┴── Trace
-```
-
-## 2. Agent ownership
-
-| Actor | Input | Trách nhiệm | Output/handoff |
-| --- | --- | --- | --- |
-| Coordinator | TODO | TODO | TODO |
-| Order/item | TODO | TODO | TODO |
-| Payment | TODO | TODO | TODO |
-| Shipment | TODO | TODO | TODO |
-| Policy | TODO | TODO | TODO |
-| Verifier | TODO | TODO | TODO |
-
-Nêu rõ actor nào được quyền gọi tool nào. Tránh cho mọi agent quyền truy vấn tất cả tool nếu không cần thiết.
+| Agent | Đầu vào | Công cụ MCP | Bàn giao |
+|---|---|---|---|
+| Coordinator | Case, dữ liệu chuyên môn | | Kết luận nháp và danh sách thực thể |
+| Order | Mã đơn, mã seller từ item | `get_order`, `get_order_items`, `get_seller` | Trạng thái đơn, item, hạn bàn giao và seller |
+| Payment | Mã đơn | `get_payments` | Các khoản đã capture và tham chiếu thanh toán |
+| Shipment | Mã đơn | `get_shipment` | Mốc bàn giao, giao hàng và hãng vận chuyển |
+| Refund | Mã đơn thuộc khiếu nại hoàn tiền | `get_refunds` | Trạng thái và các mốc xử lý refund |
+| Policy | Chủ đề nghiệp vụ hoặc xung đột | `get_policy` | Quy tắc áp dụng theo chủ đề |
+| Verifier | Kết luận nháp, dữ liệu và refs trong case | | Quyết định giữ kết luận hoặc chuyển kiểm tra thủ công |
 
 ## 3. Giao tiếp giữa các agent
 
-Mô tả dữ liệu mà coordinator giao cho từng agent và nhận lại (message envelope), correlation theo `case_id`, điều kiện handoff, timeout và cách tránh vòng lặp. Chỉ trace sự kiện/decision code quan sát được; không trace nội dung suy luận riêng.
+Các vai trò chạy trong cùng tiến trình. Một lần giao việc gồm `case_id`, tool và đối số cần thiết. Trace ghi `task_assigned`, `tool_result_consumed` khi có evidence và `handoff` về coordinator. Mỗi nhánh chạy tuần tự đến khi đủ dữ liệu hoặc gặp lỗi không thể phục hồi. Handoff dùng mã trạng thái và ref để nối sự kiện mà không đưa lời khách hay dữ liệu cá nhân vào trace.
 
-## 4. Evidence lifecycle
+## 4. Vòng đời evidence
 
-Mô tả cách validate MCP response, lưu `evidence_ref`, map evidence vào claim/output và emit `tool_result_consumed`. Evidence không được tái sử dụng giữa các case.
+Client kiểm schema envelope ngay khi nhận kết quả qua MCP. Workflow chỉ lưu các envelope của case đang chạy, dùng dữ liệu trong quyết định và trích dẫn ref do server cấp. Chữ ký cache bao gồm mã case, tên tool và đối số. CLI xóa cache của case sau khi xử lý. Bước đóng gói và xác minh kiểm tra provenance của ref bằng audit.
 
-## 5. Failure policy
+## 5. Xử lý lỗi
 
-| Failure | Retry? | Fallback | Trace event/code |
-| --- | --- | --- | --- |
-| MCP timeout / 5xx / 429 | Có: tối đa 3 lần, exponential backoff + jitter, `call_timeout` 60s (`resilience.py`) | Hết lần retry thì `GatewayError(transient)`, case ra `insufficient_evidence` (`fallback.py`) | `verification_completed`, `FALLBACK_TOOL_TRANSIENT` |
-| Not found | Không: cache âm theo idempotency key | `try_call` để agent hạ cấp kết luận, hoặc fallback của CLI | `FALLBACK_TOOL_NOT_FOUND` |
-| Response sai evidence contract | Không | Fallback, không dùng dữ liệu đó | `FALLBACK_TOOL_INVALID_RESPONSE` |
-| LLM lỗi / timeout / JSON hỏng | Failover qua provider kế tiếp, circuit breaker (`llm_gateway.py`) | Rule fallback bắt buộc | Không trace prompt; ghi `provider` vào attributes nếu cần |
-| Source conflict | TODO | TODO | TODO |
-| Invalid specialist result | TODO | TODO | TODO |
+| Tình huống | Hành vi | Dấu vết |
+|---|---|---|
+| Timeout, 5xx hoặc 429 | Gateway thử tối đa 3 lần, dùng backoff và jitter. Hết lượt thì CLI tạo fallback cho case. | Handoff lỗi và `FALLBACK_TOOL_TRANSIENT` |
+| Đơn trả `found=false` | Giữ ref chứng minh nguồn không tìm thấy đơn và chuyển kiểm tra thủ công. | `EVIDENCE_NOT_FOUND` và verifier |
+| Response sai contract | Gateway dừng và CLI tạo fallback. | `FALLBACK_TOOL_INVALID_RESPONSE` |
+| Ngày giao lệch giữa order và shipment | Hỏi policy `data_sources`, ghi nguồn ưu tiên và áp ngày từ nguồn đó. | Evidence của hai nguồn, policy và `data_conflicts` |
+| Dữ liệu thiếu hoặc kết luận bất nhất | Hoàn 0 BRL, confidence thấp, chuyển kiểm tra thủ công. | Verifier ghi kết quả kiểm tra |
 
-Kiểm thử offline: `day26 simulate` và `pytest` (xem `docs/resilience.md`).
+## 6. Invariant của verifier
 
-Retry phải có giới hạn và idempotent. Không chuyển missing evidence thành dữ liệu phỏng đoán.
+Verifier đối chiếu ref với các envelope đã nhận trong case, đối chiếu mã thực thể, tính lại tổng refund theo cent và kiểm tra quan hệ giữa trạng thái, số tiền, hành động và confidence. CLI kiểm schema của kết quả và xác nhận mã case trước khi ghi file. Xác minh bài nộp đối chiếu refs với audit theo mã sinh viên và mã case.
 
-## 6. Verification invariants
+## 7. Tái lập
 
-Liệt kê kiểm tra trước finalize: schema, entity scope, evidence ownership, claim linkage, money totals, responsibility/action consistency và confidence bounds.
-
-## 7. Reproducibility
-
-Ghi model/config, dependency pinning, concurrency limit, random seed (nếu có), lệnh chạy và các giới hạn tài nguyên. Không ghi API key.
+Dùng Python 3.11 trở lên và cài `.[dev]` theo khoảng phiên bản trong `pyproject.toml`. Workflow xử lý một case tại một thời điểm. Chạy `day26 build-world --olist data/olist` sau khi tải dữ liệu đúng phiên bản, rồi chạy `day26 validate-inputs`. Thí nghiệm dùng server local tại ba mức fault 0, 0.05 và 0.2. Lỗi tiêm có thành phần ngẫu nhiên nên số retry có thể đổi giữa các lần chạy. Lần cuối dùng fault 0, sau đó chạy `day26 package` và `day26 verify --mssv 2A202603598`.
