@@ -1,0 +1,175 @@
+﻿<!doctype html>
+<html lang="vi">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Điều tra khiếu nại · AG-UI</title>
+<style>
+:root{font:15px/1.5 system-ui,sans-serif;background:#f1f5f3;color:#18302a;--line:#d7e2dc;--ink:#194b3c}
+*{box-sizing:border-box} body{margin:0} header{background:#133c30;color:#f0f8f1;padding:clamp(22px,5vw,62px) 5vw 28px}
+h1{font-size:clamp(30px,5vw,58px);letter-spacing:-.055em;line-height:1.05;margin:0 0 24px}
+h2{font-size:19px;letter-spacing:-.02em;margin:0} main{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;padding:24px 5vw}
+section{border:1px solid var(--line);border-radius:16px;background:white;min-width:0;overflow:hidden}
+.section-head{padding:15px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
+form{display:flex;flex-wrap:wrap;align-items:center;gap:9px} label{font-weight:600}
+button,select,input{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+button{background:var(--ink);color:white;cursor:pointer;font-weight:650} header button{background:#d5f0bc;color:#15352a}
+button:disabled{opacity:.5;cursor:default} #status{padding-left:5px}
+#timeline{list-style:none;padding:8px 18px;margin:0;max-height:460px;overflow:auto;min-height:180px}
+#timeline li{padding:9px 4px;border-bottom:1px solid #eaf0eb;display:flex;gap:10px;align-items:baseline;overflow-wrap:anywhere}
+#timeline li::before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#65a58a}
+#timeline .retry{color:#874911} #timeline .retry::before{background:#b36b22} small{color:#557266}
+#summary{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 18px;background:#edf5ef;overflow-wrap:anywhere}
+#summary:empty{display:none} #summary b{display:block}
+#chat{min-height:150px;max-height:335px;overflow:auto;padding:12px 18px;display:flex;flex-direction:column;gap:9px}
+#chat p{max-width:100%;width:fit-content;margin:0;padding:8px 10px;border-radius:8px;background:#f0f4f2;overflow-wrap:anywhere}
+#chat p.user{align-self:flex-end;background:#d9efdf}
+#chat-form{padding:14px 18px;border-top:1px solid var(--line)} input{flex:1;min-width:0}
+@media(max-width:740px){main{grid-template-columns:1fr}}
+</style>
+<header>
+<h1>Điều tra khiếu nại</h1>
+<form id="run-form"><label for="case">Mã hồ sơ</label><select id="case" required></select>
+<button id="run" disabled>Chạy điều tra</button><span id="status" role="status">Đang tải hồ sơ…</span></form>
+</header>
+<main>
+<section><div class="section-head"><h2>Dòng thời gian</h2><small id="metrics"></small></div>
+<ol id="timeline" aria-label="Sự kiện điều tra"></ol></section>
+<section><div class="section-head"><h2>Kết quả và hỏi đáp</h2></div>
+<div id="summary"></div>
+<div id="chat" role="log" aria-label="Hỏi đáp"></div>
+<form id="chat-form"><input id="question" aria-label="Câu hỏi" maxlength="1000" required
+ placeholder="Ví dụ: Hoàn bao nhiêu?" disabled><button id="ask" disabled>Hỏi</button></form></section>
+</main>
+<script>
+const get = id => document.getElementById(id);
+const cases = get("case"), runButton = get("run"), question = get("question");
+const ask = get("ask"), chat = get("chat"), timeline = get("timeline");
+const messages = new Map();
+let thread, state, retries = 0, busy = false;
+function timelineRow(text, type="") {
+  const row = document.createElement("li");
+  row.className = type;
+  row.textContent = text;
+  timeline.append(row);
+  timeline.scrollTop = timeline.scrollHeight;
+}
+function bubble(text, type) {
+  const node = document.createElement("p");
+  node.className = type;
+  node.textContent = text;
+  chat.append(node);
+  chat.scrollTop = chat.scrollHeight;
+  return node;
+}
+function patch(operation) {
+  const keys = operation.path.slice(1).split("/").map(s => s.replaceAll("~1","/").replaceAll("~0","~"));
+  const field = keys.pop();
+  const target = keys.reduce((cursor,key) => cursor[key],state);
+  if (operation.op === "add" && Array.isArray(target) && field === "-") target.push(operation.value);
+  else if (operation.op === "replace" && Object.hasOwn(target,field)) target[field] = operation.value;
+  else throw new Error("Không áp dụng được cập nhật trạng thái.");
+}
+function displayOutput(output) {
+  const format = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
+  const values = [["Kết luận", output.assessment.primary_issue],["Hoàn đề xuất",
+    format.format(output.financial_resolution.recommended_refund_brl)]];
+  get("summary").replaceChildren(...values.map(([name, value]) => {
+    const item = document.createElement("div"), label = document.createElement("b");
+    label.textContent = name;
+    item.append(label,document.createTextNode(value));
+    return item;
+  }));
+}
+function receive(event) {
+  switch (event.type) {
+    case "STATE_SNAPSHOT": state = event.snapshot; break;
+    case "STATE_DELTA":
+      for (const operation of event.delta) {
+        patch(operation);
+        if (operation.path === "/timeline/-") {
+          const item = operation.value;
+          timelineRow([item.actor,item.event_type,item.decision_code].filter(Boolean).join(" · "));
+        }
+        if (operation.path === "/output") displayOutput(state.output);
+      }
+      break;
+    case "TOOL_CALL_START": timelineRow("MCP · " + event.toolCallName); break;
+    case "CUSTOM":
+      if (event.name === "mcp.retry") {
+        retries += event.value.retries;
+        timelineRow(event.value.tool + " · thử lại " + event.value.retries + " lần","retry");
+      }
+      break;
+    case "TEXT_MESSAGE_START": messages.set(event.messageId,bubble("","assistant")); break;
+    case "TEXT_MESSAGE_CONTENT":
+      messages.get(event.messageId).append(document.createTextNode(event.delta));
+      chat.scrollTop = chat.scrollHeight;
+      break;
+    case "TEXT_MESSAGE_END": messages.delete(event.messageId); break;
+    case "RUN_ERROR": throw new Error(event.message);
+  }
+  get("metrics").textContent = state ? state.timeline.length + " sự kiện · " + retries + " retry" : "";
+}
+async function stream(forwardedProps, userMessage) {
+  const messages = userMessage ? [{id:crypto.randomUUID(),role:"user",content:userMessage}] : [];
+  const response = await fetch("/run",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({threadId:thread,runId:crypto.randomUUID(),messages,state:{},tools:[],context:[],forwardedProps})});
+  if (!response.ok) throw new Error((await response.json()).error);
+  let buffer = "", finished = false;
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      buffer += value;
+      let match;
+      while ((match = /\r?\n\r?\n/.exec(buffer))) {
+        const frame = buffer.slice(0,match.index);
+        buffer = buffer.slice(match.index + match[0].length);
+        const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
+          .map(line => line.slice(5).trimStart()).join("\n");
+        if (!data) continue;
+        const event = JSON.parse(data);
+        receive(event);
+        if (event.type === "RUN_FINISHED") finished = true;
+      }
+    }
+    if (!finished) throw new Error("Kết nối kết thúc trước khi nhận kết quả.");
+  } finally { await reader.cancel().catch(() => {}); }
+}
+function setBusy(value) {
+  busy = value;
+  runButton.disabled = value || !cases.value;
+  question.disabled = ask.disabled = value || state?.status !== "done";
+}
+get("run-form").addEventListener("submit",async event => {
+  event.preventDefault();
+  if (busy) return;
+  thread = crypto.randomUUID(); state = null; retries = 0;
+  messages.clear(); timeline.replaceChildren(); chat.replaceChildren();
+  get("summary").replaceChildren();
+  setBusy(true); get("status").textContent = "Đang điều tra…";
+  try {
+    await stream({case_id:cases.value});
+    get("status").textContent = "Điều tra hoàn tất.";
+  } catch (error) { get("status").textContent = error.message; }
+  finally { setBusy(false); }
+});
+get("chat-form").addEventListener("submit",async event => {
+  event.preventDefault();
+  const text = question.value.trim();
+  if (busy || !text) return;
+  bubble(text,"user"); question.value = ""; setBusy(true);
+  try { await stream({},text); }
+  catch (error) { bubble(error.message,"assistant"); }
+  finally { setBusy(false); question.focus(); }
+});
+fetch("/cases").then(response => {
+  if (!response.ok) throw new Error("Không tải được hồ sơ.");
+  return response.json();
+}).then(ids => {
+  cases.replaceChildren(...ids.map(id => new Option(id,id)));
+  get("status").textContent = ids.length ? "" : "Chưa có hồ sơ.";
+  setBusy(false);
+}).catch(error => {get("status").textContent = error.message;});
+</script>
+</html>

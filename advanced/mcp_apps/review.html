@@ -1,0 +1,118 @@
+﻿<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duyệt khiếu nại</title>
+<style>
+:root{font:15px/1.5 system-ui,sans-serif;color:#243030;background:#f4f6f1}
+body{margin:0;padding:clamp(16px,4vw,40px)} h1,h2,p{margin:0 0 .7rem}
+h1{font-size:clamp(24px,4vw,36px);letter-spacing:-.04em} h2{font-size:17px}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+button,select{font:inherit;padding:8px 12px;border:1px solid #aab8ab;border-radius:8px}
+button{background:#214b3c;color:white;cursor:pointer} button:disabled{opacity:.55;cursor:wait}
+section{background:white;border:1px solid #d9e1d7;border-radius:14px;padding:18px;min-width:0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:16px}
+[hidden]{display:none!important}
+dl{display:grid;grid-template-columns:auto 1fr;gap:7px 15px;margin:0} dd{margin:0;overflow-wrap:anywhere}
+ul,ol{padding-left:22px;margin:0;overflow:auto;max-height:300px} li{padding:5px 0;overflow-wrap:anywhere}
+small,#notice{color:#49665a} form{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:720px){.grid{grid-template-columns:1fr}}
+</style>
+<header><div><small>HỒ SƠ KHIẾU NẠI</small><h1 id="heading">Duyệt kết quả</h1></div>
+<form id="flag"><select id="reason" aria-label="Lý do đánh dấu">
+<option value="MANUAL_REVIEW">Cần xem lại</option><option value="EVIDENCE_GAP">Thiếu bằng chứng</option>
+<option value="DATA_CONFLICT">Xung đột dữ liệu</option></select><button type="button" disabled>Đánh dấu</button></form></header>
+<p id="notice" role="status">Đang chờ kết quả từ host.</p>
+<main class="grid" hidden>
+<section><h2>Kết luận</h2><dl id="summary"></dl></section>
+<section><h2>Bằng chứng</h2><ul id="evidence"></ul></section>
+<section><h2>Dòng thời gian</h2><ol id="timeline"></ol></section>
+<section><h2>Chi tiết tài chính và dữ liệu</h2><ul id="details"></ul></section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const pending = new Map();
+let requestId = 0, caseId, hostOrigin = "*";
+const button = document.querySelector("button");
+function send(method, params = {}, id) {
+  window.parent.postMessage({jsonrpc:"2.0", method, params, ...(id === undefined ? {} : {id})}, hostOrigin);
+}
+function request(method, params) {
+  const id = ++requestId;
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {pending.delete(id); reject(new Error("Host không phản hồi"));}, 10000);
+    pending.set(id, message => {
+      clearTimeout(timeout);
+      message.error ? reject(new Error(message.error.message)) : resolve(message.result);
+    });
+    send(method, params, id);
+  });
+}
+function fill(id, rows) {
+  const list = byId(id);
+  list.replaceChildren(...rows.map(value => {
+    const item = document.createElement("li");
+    item.textContent = value;
+    return item;
+  }));
+}
+function render(payload) {
+  caseId = payload.case_id;
+  byId("heading").textContent = caseId;
+  byId("notice").textContent = "";
+  const finance = payload.financial_resolution;
+  const money = new Intl.NumberFormat("pt-BR", {style:"currency", currency:"BRL"});
+  const fields = {"Vấn đề":payload.assessment.primary_issue, "Trạng thái":payload.assessment.case_status,
+    "Độ tin cậy":payload.assessment.confidence, "Hoàn đề xuất":money.format(finance.recommended_refund_brl),
+    "Trách nhiệm":payload.responsible_parties.map(p => [p.party_type,p.party_id].filter(Boolean).join(" · ")).join(", ")};
+  byId("summary").replaceChildren(...Object.entries(fields).flatMap(([key,value]) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = key; dd.textContent = value;
+    return [dt,dd];
+  }));
+  fill("evidence", payload.evidence.map(e => [e.ref, e.actors.join(", ") || "không liên kết"].join(" · ")));
+  fill("timeline", payload.timeline.map(e => [new Date(e.occurred_at).toLocaleTimeString("vi"),e.actor,
+    e.event_type,e.decision_code].filter(Boolean).join(" · ")));
+  const details = finance.refund_lines.map(l => [l.reason_code,money.format(l.amount_brl),l.entity_id].join(" · "));
+  details.push(...payload.data_conflicts.map(d => [d.field,d.sources.join(" / "),d.selected_source,d.resolution_code].join(" · ")));
+  fill("details", details.length ? details : ["Không có dòng hoàn tiền hoặc xung đột."]);
+  document.querySelector("main").hidden = false;
+  button.disabled = false;
+}
+window.addEventListener("message", event => {
+  if (event.source !== window.parent || (hostOrigin !== "*" && event.origin !== hostOrigin)) return;
+  const message = event.data;
+  if (message?.jsonrpc !== "2.0") return;
+  if (pending.has(message.id)) {
+    hostOrigin = event.origin === "null" ? "*" : event.origin;
+    pending.get(message.id)(message);
+    pending.delete(message.id);
+  }
+  if (message.method === "ui/notifications/tool-input") {
+    byId("notice").textContent = "Đang tải hồ sơ…";
+    button.disabled = true;
+  }
+  if (message.method === "ui/notifications/tool-result") {
+    const data = message.params.structuredContent ?? message.params.structured_content;
+    if (data?.case_id) render(data);
+    else byId("notice").textContent = "Không tải được hồ sơ.";
+  }
+});
+new ResizeObserver(() => send("ui/notifications/size-changed",
+  {width:document.body.scrollWidth,height:document.body.scrollHeight})).observe(document.body);
+button.addEventListener("click", async () => {
+  button.disabled = true;
+  try {
+    const result = await request("tools/call",{name:"flag_case",arguments:{case_id:caseId,reason_code:byId("reason").value}});
+    if (result.isError || result.is_error) throw new Error("Không thể đánh dấu hồ sơ.");
+    const data = result.structuredContent ?? result.structured_content;
+    byId("notice").textContent = data.created ? "Đã đánh dấu để kiểm tra thủ công." : "Hồ sơ đã có đánh dấu này.";
+  } catch (error) {
+    byId("notice").textContent = error.message;
+  } finally { button.disabled = false; }
+});
+request("ui/initialize",{appInfo:{name:"case-review",version:"1.0.0"},appCapabilities:{},
+  protocolVersion:"2026-01-26"}).then(() => send("ui/notifications/initialized"))
+  .catch(error => {byId("notice").textContent = error.message;});
+</script>
+</html>

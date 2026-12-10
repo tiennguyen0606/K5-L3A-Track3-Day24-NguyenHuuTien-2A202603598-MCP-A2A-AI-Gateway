@@ -86,3 +86,19 @@ Trạng thái `unavailable` và capture đủ để kết luận `unavailable_or
 Dùng OpenAI Codex để đọc yêu cầu, triển khai workflow, kiểm tra các chính sách qua MCP, chạy thí nghiệm và soạn báo cáo từ kết quả thực tế. Tài liệu tham khảo gồm `README.md`, `CHECKPOINTS.md`, `RULES.md`, `RUBRIC.md`, `SUBMISSION.md`, `docs/GUIDE.md`, `docs/mock-server.md`, `docs/resilience.md` và schema trong `contracts/`.
 
 Kiểm tra trên Windows: pytest ở chế độ UTF-8 có 64 test đạt và 1 test lỗi ở phép so khớp đường dẫn trong test audit. Test chờ dấu gạch chéo xuôi, còn Windows trả về dấu gạch chéo ngược. CLI vẫn xác minh thành công cả 9 mục của bài nộp.
+
+## 6. Bonus
+
+### MCP Apps · Duyệt hồ sơ
+
+Xem [hướng dẫn chạy](../../advanced/mcp_apps/README.md). Demo trên Chrome qua host MCP Apps đi kèm, dùng MCP client để đọc resource và gọi tool. Đã duyệt `L3A_MOCK_001`, `L3A_MOCK_007` và `L3A_MOCK_022`, rồi đánh dấu `L3A_MOCK_022` với mã `DATA_CONFLICT`. Test in-process kiểm metadata, MIME, liên kết evidence, mã case sai định dạng và việc đánh dấu lặp lại.
+
+![MCP Apps hiển thị hồ sơ L3A_MOCK_022 sau khi đánh dấu xung đột dữ liệu](../../advanced/mcp_apps/demo.png)
+
+### AG-UI · Điều tra trực tiếp và hỏi tiếp
+
+Xem [hướng dẫn chạy](../../advanced/ag_ui/README.md). Với gateway ở `fault=0.05`, demo `L3A_MOCK_022` hoàn tất sau 1 retry, ghi 18 sự kiện workflow và trả lời “Hoàn bao nhiêu?” với 32.65 BRL từ output của cùng phiên. Test kiểm thứ tự SSE, JSON Patch, hỏi tiếp và kết thúc bằng `RUN_ERROR` khi solver lỗi. Trace demo ghi riêng ở `traces/agui-trace.jsonl`.
+
+![AG-UI hiển thị lần retry và câu trả lời về tiền hoàn](../../advanced/ag_ui/demo.png)
+
+Dùng OpenAI Codex để triển khai và viết test cho hai bài bonus, dùng Playwright với Chrome để kiểm thử giao diện và chụp ảnh demo.
