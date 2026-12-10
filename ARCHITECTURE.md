@@ -1,8 +1,8 @@
-﻿# Kiến trúc Day 26 · Track 3
+﻿# Kiến trúc Day 24 · Track 3
 
 ## 1. Tổng quan
 
-`day26 run` đọc từng case rồi gọi `solve_case`. Coordinator lấy mã đơn từ phạm vi đã khai báo và dùng lời khiếu nại để chọn miền cần điều tra. Specialist lấy dữ liệu qua MCP Evidence Gateway. Coordinator tập hợp kết quả, verifier kiểm điều kiện nhất quán, rồi CLI ghi output và hoàn tất trace. Quyết định dựa trên luật xác định và không cần LLM.
+`day24 run` đọc từng case rồi gọi `solve_case`. Coordinator lấy mã đơn từ phạm vi đã khai báo và dùng lời khiếu nại để chọn miền cần điều tra. Specialist lấy dữ liệu qua MCP Evidence Gateway. Coordinator tập hợp kết quả, verifier kiểm điều kiện nhất quán, rồi CLI ghi output và hoàn tất trace. Quyết định dựa trên luật xác định và không cần LLM.
 
 ## 2. Phạm vi của từng agent
 
@@ -40,4 +40,4 @@ Verifier đối chiếu ref với các envelope đã nhận trong case, đối c
 
 ## 7. Tái lập
 
-Dùng Python 3.11 trở lên và cài `.[dev]` theo khoảng phiên bản trong `pyproject.toml`. Workflow xử lý một case tại một thời điểm. Chạy `day26 build-world --olist data/olist` sau khi tải dữ liệu đúng phiên bản, rồi chạy `day26 validate-inputs`. Thí nghiệm dùng server local tại ba mức fault 0, 0.05 và 0.2. Lỗi tiêm có thành phần ngẫu nhiên nên số retry có thể đổi giữa các lần chạy. Lần cuối dùng fault 0, sau đó chạy `day26 package` và `day26 verify --mssv 2A202603598`.
+Dùng Python 3.11 trở lên và cài `.[dev]` theo khoảng phiên bản trong `pyproject.toml`. Workflow xử lý một case tại một thời điểm. Chạy `day24 build-world --olist data/olist` sau khi tải dữ liệu đúng phiên bản, rồi chạy `day24 validate-inputs`. Thí nghiệm dùng server local tại ba mức fault 0, 0.05 và 0.2. Lỗi tiêm có thành phần ngẫu nhiên nên số retry có thể đổi giữa các lần chạy. Lần cuối dùng fault 0, sau đó chạy `day24 package` và `day24 verify --mssv 2A202603598`.

@@ -1,4 +1,4 @@
-﻿# Báo cáo Day 26 · Track 3 · Nguyễn Hữu Tiến · 2A202603598
+# Báo cáo Day 24 · Track 3 · Nguyễn Hữu Tiến · 2A202603598
 
 Fork hiện tại: https://github.com/tiennguyen0606/K5-L3A-Track3-Day24-NguyenHuuTien-2A202603598-MCP-A2A-AI-Gateway
 
@@ -30,7 +30,7 @@ Số từ `results/runs.csv`. Ba điều kiện dùng chung workflow `1456a3b7d5
 - Ở fault=0.05, 99/100 case tránh được fallback do gateway. Ở fault=0.2, 97/100 case tránh được loại fallback này. Trong lần đo, fallback xuất hiện ngay từ fault=0.05.
 - Với 0 cache hit ở cả hai mức có lỗi, retry làm số lượt gọi server vượt số request lần lượt 22 và 82 lượt ở fault=0.05 và fault=0.2.
 - Ở fault=0.2, `L3A_MOCK_001` hết lượt gọi `get_order_items`, `L3A_MOCK_044` hết lượt gọi `get_policy`, và `L3A_MOCK_059` hết lượt gọi `get_payments`. CLI chuyển 3 case sang `insufficient_evidence` với confidence 0.2, hoàn 0 BRL và yêu cầu kiểm tra thủ công.
-- Lần `development smoke (fault=0)` kiểm tra schema và độ bao phủ nhánh trong lúc phát triển. Sau lần thử, verifier được cập nhật để đối chiếu mã thực thể trực tiếp từ evidence. Ba mức lỗi và lần `final` đều dùng bản cập nhật. Lần `final` chạy lại với fault=0 để gói output và trace ổn định vào ZIP.
+- Lần `development smoke (fault=0)` kiểm tra schema và độ bao phủ nhánh trong lúc phát triển. Sau lần thử, verifier được cập nhật để đối chiếu mã thực thể trực tiếp từ evidence. Ba mức lỗi và lần `final` đều dùng bản cập nhật. Lần `final` đầu chạy ở fault=0 để tạo bản nộp ban đầu. Sau khi đồng bộ audit `8355a6d`, chạy lại `final` với schema Day 24 tại fault=0. Cả hai lần `final` có cùng số đo nêu trong bảng. Giữ các số đo thí nghiệm và commit dự đoán ban đầu.
 
 ## 2. Naive so với resilient
 
@@ -58,17 +58,17 @@ Các ref dưới đây lấy từ trace của lần `final`, có trong gói nộ
 
 ### 3.1 L3A_MOCK_007 · Thiếu evidence
 
-Khách báo đã thanh toán rồi không nhận được thông tin tiếp theo. Order agent gọi `get_order` và nhận `found=false` với ref `ev_MOCK_cLj1Sk9ju2jQuP-ExqikN2VCS-O6wE_P`. Thiếu bản ghi đơn để đối chiếu thanh toán, nên kết luận là `insufficient_evidence`, confidence 0.2, hoàn 0 BRL và chuyển kiểm tra thủ công.
+Khách báo đã thanh toán rồi không nhận được thông tin tiếp theo. Order agent gọi `get_order` và nhận `found=false` với ref `ev_MOCK_sYvryrWQ1FQLhJc_oMOIj7kVyfH2y4Cy`. Thiếu bản ghi đơn để đối chiếu thanh toán, nên kết luận là `insufficient_evidence`, confidence 0.2, hoàn 0 BRL và chuyển kiểm tra thủ công.
 
 ### 3.2 L3A_MOCK_022 · Xung đột ngày giao
 
-Khách báo giao trễ 11 ngày. Order agent gọi `get_order` (ref `ev_MOCK_0rOroMHbOBf31WCd_pvmpExHrAzW-sFH`) và `get_order_items` (ref `ev_MOCK_LTIPUfiGnyOI7tSmYZnhbdS1nukBFWk-`). Shipment agent gọi `get_shipment` (ref `ev_MOCK_ZB1ad4TEH36Yqgm4S3CnDZknpEzate3O`). Ngày giao ở hai nguồn khác nhau. Policy agent gọi `get_policy(late_delivery)` (ref `ev_MOCK_U_xZtxw1i9Jh3UHQ6Da0vcpWs4IWbkFn`) và `get_policy(data_sources)` (ref `ev_MOCK_DNe1lkro_y--Z_sgdHUeThKT4ETkVB1T`).
+Khách báo giao trễ 11 ngày. Order agent gọi `get_order` (ref `ev_MOCK_kPyIV8Czx4EZVobGoZ-ZSc5__MzDnaEN`) và `get_order_items` (ref `ev_MOCK_RKG8gKA3DT0RRS9RkuYQYJfRDZG5WyUv`). Shipment agent gọi `get_shipment` (ref `ev_MOCK_1CFh05WXXQIBAj0_y8L3u2SJt-wtVbm8`). Ngày giao ở hai nguồn khác nhau. Policy agent gọi `get_policy(late_delivery)` (ref `ev_MOCK_J0BIzSiclxcVHwcPIID8oqVMLC0U-bYq`) và `get_policy(data_sources)` (ref `ev_MOCK_CJy-I9e2uvlgp98S1-BbAIqsrzijK4pX`).
 
 Ngày giao theo hãng vận chuyển là 18/05/2017, trễ 6 ngày lịch so với ngày hẹn 12/05/2017. Đơn bàn giao ngày 04/05/2017, sau hạn 26/04/2017 của item. Kết luận `late_delivery_seller` với confidence 0.90 và hoàn toàn bộ phí vận chuyển 32.65 BRL. `data_conflicts` ghi chọn `shipment` theo chính sách ưu tiên tracking.
 
 ### 3.3 L3A_MOCK_005 · Chưa xác định được bên chịu trách nhiệm
 
-Khách báo hết hàng nhưng vẫn bị trừ tiền. Order agent gọi `get_order` (ref `ev_MOCK_cfiWuZUOzv6PKrCZCIspWM2hiEsM64hb`) và `get_order_items` (ref `ev_MOCK_zMF96qGylP0aws9-VXXZpSJchDm1sF-Q`). Payment agent xác nhận khoản capture 245.66 BRL qua `get_payments` (ref `ev_MOCK_qRxxj-fbQp-6ruhWwjXQg8aX_h3f537x`). Policy agent lấy quy tắc hoàn đủ tiền qua `get_policy(refund)` (ref `ev_MOCK_BSXKW71Ge8qEf_vnlhYBvjJM9f4YKCDa`).
+Khách báo hết hàng nhưng vẫn bị trừ tiền. Order agent gọi `get_order` (ref `ev_MOCK_FBQkiKj5imcukt8HZDjVTF_1Z7NP_T99`) và `get_order_items` (ref `ev_MOCK_4RbGGi2M2sfrusQT5FQoT6SBQ_wPbZJi`). Payment agent xác nhận khoản capture 245.66 BRL qua `get_payments` (ref `ev_MOCK_R418ADYmOKpRStxQMwIPq3h3fuLPJ3z0`). Policy agent lấy quy tắc hoàn đủ tiền qua `get_policy(refund)` (ref `ev_MOCK_EmXKsq7VuVkM96fiHs-6wSpoXjCXHbvl`).
 
 Trạng thái `unavailable` và capture đủ để kết luận `unavailable_order_paid`, confidence 0.96 cho nhãn chính, và hoàn 245.66 BRL. Danh sách item rỗng nên bên chịu trách nhiệm giữ ở `unknown`. Muốn quy trách nhiệm cho một seller cụ thể cần evidence ghi nhận liên kết giữa đơn và seller.
 
@@ -85,7 +85,6 @@ Trạng thái `unavailable` và capture đủ để kết luận `unavailable_or
 
 Dùng OpenAI Codex để đọc yêu cầu, triển khai workflow, kiểm tra các chính sách qua MCP, chạy thí nghiệm và soạn báo cáo từ kết quả thực tế. Tài liệu tham khảo gồm `README.md`, `CHECKPOINTS.md`, `RULES.md`, `RUBRIC.md`, `SUBMISSION.md`, `docs/GUIDE.md`, `docs/mock-server.md`, `docs/resilience.md` và schema trong `contracts/`.
 
-Kiểm tra trên Windows: pytest ở chế độ UTF-8 có 64 test đạt và 1 test lỗi ở phép so khớp đường dẫn trong test audit. Test chờ dấu gạch chéo xuôi, còn Windows trả về dấu gạch chéo ngược. CLI vẫn xác minh thành công cả 9 mục của bài nộp.
 
 ## 6. Bonus
 

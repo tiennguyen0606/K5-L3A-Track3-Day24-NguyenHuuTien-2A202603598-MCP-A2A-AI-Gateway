@@ -34,7 +34,7 @@ window.addEventListener("message", async event => {
   if (event.source !== view.contentWindow || event.data?.jsonrpc !== "2.0") return;
   const {method,id,params} = event.data;
   if (method === "ui/initialize") {
-    send({id,result:{protocolVersion:"2026-01-26",hostInfo:{name:"Day26 demo",version:"1"},
+    send({id,result:{protocolVersion:"2026-01-26",hostInfo:{name:"Day24 demo",version:"1"},
       hostCapabilities:{},hostContext:{}}});
   } else if (method === "ui/notifications/initialized") {
     try {
@@ -42,7 +42,7 @@ window.addEventListener("message", async event => {
       const data = result.structuredContent ?? result.structured_content;
       cases.replaceChildren(...data.case_ids.map(value => new Option(value,value)));
       if (cases.length) await review();
-      else status.textContent = "Chưa có hồ sơ. Hãy chạy day26 run.";
+      else status.textContent = "Chưa có hồ sơ. Hãy chạy day24 run.";
     } catch (error) {status.textContent = error.message;}
   } else if (method === "tools/call" && params?.name === "flag_case") {
     try { send({id,result:await tool("flag_case",params.arguments)}); }

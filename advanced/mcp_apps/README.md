@@ -1,6 +1,6 @@
 ﻿# MCP Apps · Duyệt hồ sơ
 
-Chạy từ gốc repo sau khi có `outputs/` và `traces/trace.jsonl` do `day26 run` tạo:
+Chạy từ gốc repo sau khi có `outputs/` và `traces/trace.jsonl` do `day24 run` tạo:
 
 ```powershell
 python -m uvicorn advanced.mcp_apps.host:app --host 127.0.0.1 --port 8021

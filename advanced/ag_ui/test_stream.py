@@ -1,4 +1,4 @@
-import json
+﻿import json
 import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -40,7 +40,7 @@ class MockGateway:
             "get_policy": ("policy", {"canceled_or_unavailable_after_payment": "refund_full"}),
         }[tool_name]
         return {
-            "schema_version": "day26-mcp-evidence-v1",
+            "schema_version": "day24-mcp-evidence-v1",
             "evidence_ref": f"ev_SIM_{self.calls:024d}",
             "result_hash": "sha256:" + "0" * 64,
             "domain": domain,

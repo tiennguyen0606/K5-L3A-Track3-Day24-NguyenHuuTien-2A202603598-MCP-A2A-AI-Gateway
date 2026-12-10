@@ -4,7 +4,7 @@ Từ thư mục gốc repo, dùng môi trường Python của bài lab và cài 
 
 ```powershell
 python -m pip install -e ".[dev,advanced]"
-day26 mock-server --fault-rate 0.05 --port 8020
+day24 mock-server --fault-rate 0.05 --port 8020
 ```
 
 Mở terminal thứ hai, dùng cùng môi trường Python và cùng `.env`:
